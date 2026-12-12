@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# A manual and a scheduled run pushing to `lists` at once would reject one push; run them one after another
+concurrency:
+  group: generate-lists
+  cancel-in-progress: false
+
 jobs:
   generate-lists:
     runs-on: ubuntu-latest
@@ -35,7 +40,8 @@ jobs:
     - name: Generate TXT and JSON files
       run: |
         mkdir -p data
-        python3 generate-address-list.py XBT ETH XMR LTC ZEC DASH BTG ETC BSV BCH XVG USDC USDT XRP TRX ARB BSC -f JSON TXT -path ./data -sdn SDN_ADVANCED.XML
+        # ALL = every digital currency type in the OFAC file; exits non-zero (and nothing is pushed) if no addresses are found
+        python3 generate-address-list.py ALL -f JSON TXT -path ./data -sdn SDN_ADVANCED.XML
 
     - name: Commit and Push changes
       run: |
@@ -43,13 +49,13 @@ jobs:
         git config --local user.name "github-actions[bot]"
         
         git checkout lists
+        # Replace all lists, so a coin type OFAC drops does not leave an old file behind
+        git rm -q --ignore-unmatch 'sanctioned_addresses_*'
         mv data/* .
-        git add sanctioned_addresses_* -f
-        
-        if git diff --staged --quiet; then
-          echo "No changes to commit."
-        else
-          git commit -m "Automatically updated lists: $(date -u)"
-          git remote set-url origin https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}
-          git push origin lists
-        fi
+        # Heartbeat: changes on every successful run, so readers can tell a stopped job from "no new addresses"
+        printf '{"generated_at": "%s", "coins": %s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(ls sanctioned_addresses_*.json | wc -l)" > last_updated.json
+        git add -f sanctioned_addresses_* last_updated.json
+
+        git commit -m "Automatically updated lists: $(date -u)"
+        git remote set-url origin https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}
+        git push origin lists

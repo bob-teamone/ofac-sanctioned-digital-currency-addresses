@@ -30,17 +30,27 @@ an issue or pull-request adding assets.
 - TRX (Tron)
 - ARB (Arbitrum)
 - BSC (Binance Smart Chain)
+- SOL (Solana)
+- DOGE (Dogecoin)
+- BNB (BNB)
+
+With the `ALL` argument the tool extracts every "Digital Currency Address"
+type in the file, including ones not listed here.
 
 The sanctioned addresses can be extracted with this tool from the
 [`sdn_advanced.xml`][2] file. The tool supports the following output formats:
-- `TXT` file format (one address per line)
+- `TXT` file format (one `address;names` row per line, names of the sanctioned
+  entity separated by `;`, quoted when needed)
 - `JSON` file containing a list of addresses
 
 ## Automatically Updated Lists
 
 The [`lists`](/tree/lists) branch of this repository contains automatically
 updated lists of sanctioned addresses for each covered asset. These are
-generated each night at 0 UTC by a GitHub Actions workflow.
+generated each night at 1:24 UTC by a GitHub Actions workflow, for every
+coin type in the OFAC file (`ALL`). Every successful run also updates
+`last_updated.json` (`generated_at` in UTC), so a reader can alert when the lists
+stop being refreshed; the job commits even when no address changed.
 
 ## Usage Examples
 
@@ -79,7 +89,7 @@ sanctioned_addresses_LTC.txt
 
 ---
 
-By default, a `TXT` file listing an address per line is produced. For example,
+By default, a `TXT` file with one `address;names` row per line is produced. For example,
 a JSON file listing the addresses can be produced with the `-f JSON` flag.
 
 ``` console

@@ -8,6 +8,7 @@ except ImportError:
 
 import argparse
 import pathlib
+import re
 import json
 import csv
 import sys
@@ -17,7 +18,9 @@ FEATURE_TYPE_TEXT = "Digital Currency Address - "
 NAMESPACE = {'sdn': 'https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/ADVANCED_XML'}
 POSSIBLE_ASSETS = ["XBT", "ETH", "XMR", "LTC", "ZEC", "DASH", "BTG", "ETC",
                    "BSV", "BCH", "XVG", "USDT", "XRP", "ARB", "BSC", "USDC",
-                   "TRX"]
+                   "TRX", "SOL", "DOGE", "BNB"]
+# "ALL" = every "Digital Currency Address - <TICKER>" type found in the XML
+ALL_ASSETS = "ALL"
 OUTPUT_FORMATS = ["TXT", "JSON"]
 
 def parse_arguments():
@@ -25,9 +28,9 @@ def parse_arguments():
         description='Tool to extract sanctioned digital currency addresses from the OFAC XML.')
     
     # Ensure this is always a list for consistency
-    parser.add_argument('assets', choices=POSSIBLE_ASSETS, nargs='*',
-                        default=[POSSIBLE_ASSETS[0]], 
-                        help='Asset to extract (default: XBT)')
+    parser.add_argument('assets', choices=POSSIBLE_ASSETS + [ALL_ASSETS], nargs='*',
+                        default=[POSSIBLE_ASSETS[0]],
+                        help='Asset to extract (default: XBT); ALL extracts every digital currency type in the list')
     
     parser.add_argument('-sdn', '--special-designated-nationals-list', dest='sdn', 
                         type=pathlib.Path, # Use Path here
@@ -44,6 +47,22 @@ def parse_arguments():
 
 def feature_type_text(asset):
     return f"Digital Currency Address - {asset}"
+
+def discover_assets(root):
+    """Map every ticker in 'Digital Currency Address - <TICKER>' feature types to its ID."""
+    assets = {}
+    for feature_type in root.findall("sdn:ReferenceValueSets/sdn:FeatureTypeValues/*", NAMESPACE):
+        text = feature_type.text or ""
+        if not text.startswith(FEATURE_TYPE_TEXT):
+            continue
+        ticker = text[len(FEATURE_TYPE_TEXT):].strip()
+        # The ticker becomes part of a file name, so accept only plain tickers
+        if not re.fullmatch(r"[A-Z0-9]+", ticker):
+            raise ValueError(f"Unexpected digital currency feature type: {text!r}")
+        if ticker in assets:
+            raise ValueError(f"Duplicate digital currency feature type: {text!r}")
+        assets[ticker] = feature_type.attrib["ID"]
+    return assets
 
 def get_address_id(root, asset):
     query = f"sdn:ReferenceValueSets/sdn:FeatureTypeValues/*[.='{feature_type_text(asset)}']"
@@ -154,27 +173,44 @@ def main():
     assets = args.assets if isinstance(args.assets, list) else [args.assets]
     output_formats = args.format if isinstance(args.format, list) else [args.format]
 
-    for asset in assets:
+    if ALL_ASSETS in assets:
         try:
-            address_id = get_address_id(root, asset)
-            address_data = get_sanctioned_addresses(root, address_id)
-            
-            # Efficient deduplication by address while preserving names
-            seen_addresses = {}
-            for item in address_data:
-                addr = item['address']
-                if addr not in seen_addresses:
-                    seen_addresses[addr] = item['name']
-            
-            # Sort and reconstruct
-            address_data = [{'address': addr, 'name': name} 
-                          for addr, name in sorted(seen_addresses.items())]
-            
-            write_addresses(address_data, asset, output_formats, args.outpath)
-            print(f"Successfully processed {len(address_data)} addresses for {asset}")
-            
-        except LookupError as e:
-            print(f"Warning: {e}", file=sys.stderr)
+            asset_ids = discover_assets(root)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            sys.exit(1)
+    else:
+        asset_ids = {}
+        for asset in assets:
+            try:
+                asset_ids[asset] = get_address_id(root, asset)
+            except LookupError as e:
+                print(f"Warning: {e}", file=sys.stderr)
+
+    results = {}
+    for asset, address_id in asset_ids.items():
+        address_data = get_sanctioned_addresses(root, address_id)
+
+        # Efficient deduplication by address while preserving names
+        seen_addresses = {}
+        for item in address_data:
+            addr = item['address']
+            if addr not in seen_addresses:
+                seen_addresses[addr] = item['name']
+        
+        # Sort and reconstruct
+        address_data = [{'address': addr, 'name': name} 
+                      for addr, name in sorted(seen_addresses.items())]
+        results[asset] = address_data
+
+    # Publishing all-empty lists would look like "nothing is sanctioned"; fail instead
+    if ALL_ASSETS in assets and not any(results.values()):
+        print("Error: no sanctioned addresses found for any digital currency type", file=sys.stderr)
+        sys.exit(1)
+
+    for asset, address_data in results.items():
+        write_addresses(address_data, asset, output_formats, args.outpath)
+        print(f"Successfully processed {len(address_data)} addresses for {asset}")
 
 if __name__ == "__main__":
     main()
