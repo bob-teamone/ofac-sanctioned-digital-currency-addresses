@@ -53,7 +53,9 @@ jobs:
         git rm -q --ignore-unmatch 'sanctioned_addresses_*'
         mv data/* .
         # Heartbeat: changes on every successful run, so readers can tell a stopped job from "no new addresses"
-        printf '{"generated_at": "%s", "coins": %s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(ls sanctioned_addresses_*.json | wc -l)" > last_updated.json
+        coins=$(ls sanctioned_addresses_*.json | wc -l)
+        test "$coins" -gt 0
+        printf '{"generated_at": "%s", "coins": %s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$coins" > last_updated.json
         git add -f sanctioned_addresses_* last_updated.json
 
         git commit -m "Automatically updated lists: $(date -u)"

@@ -56,8 +56,8 @@ def discover_assets(root):
         if not text.startswith(FEATURE_TYPE_TEXT):
             continue
         ticker = text[len(FEATURE_TYPE_TEXT):].strip()
-        # The ticker becomes part of a file name, so accept only plain tickers
-        if not re.fullmatch(r"[A-Z0-9]+", ticker):
+        # The ticker becomes part of a file name, so accept only file-name-safe tickers
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", ticker):
             raise ValueError(f"Unexpected digital currency feature type: {text!r}")
         if ticker in assets:
             raise ValueError(f"Duplicate digital currency feature type: {text!r}")
